@@ -12,6 +12,76 @@ TIER_PATTERNS = (
 )
 PLUS_PATTERN = re.compile(r"\+\s*([0-9]{1,2})\b")
 FLOOR_PATTERN = re.compile(r"\b(\d{1,3})\s*(?:F|階)(?![A-Za-z0-9])", re.IGNORECASE)
+STAR_ONLY_PATTERN = re.compile(r"^★\s*([1-6])\s*(?:素材|マテリアル)?$")
+
+STAR_MATERIAL_TABLE: dict[int, list[tuple[str, str]]] = {
+    1: [
+        ("鉄", "Iron Scraps"),
+        ("アルミ", "Aluminum Scraps"),
+        ("銅", "Clump of Copper Scraps"),
+        ("木", "Veneer Plank"),
+        ("油", "Waste Oil"),
+        ("繊維", "Cotton"),
+    ],
+    2: [
+        ("鉄", "Wire Mountain"),
+        ("アルミ", "Aluminum Can"),
+        ("銅", "Piece of Broken Copperware"),
+        ("木", "MDF"),
+        ("油", "Vegetable Oil"),
+        ("繊維", "Hemp"),
+    ],
+    3: [
+        ("鉄", "Mass of Iron Bolts"),
+        ("アルミ", "Aluminum Engine Part"),
+        ("銅", "Copper Wire Mountain"),
+        ("木", "Rosewood"),
+        ("油", "Crude Oil"),
+        ("繊維", "Leather"),
+    ],
+    4: [
+        ("鉄", "Steel"),
+        ("アルミ", "Pure Aluminum"),
+        ("銅", "Pure Copper"),
+        ("木", "Walnut"),
+        ("油", "Mineral Oil"),
+        ("繊維", "Wool"),
+    ],
+    5: [
+        ("鉄", "Ultra-pure Iron"),
+        ("アルミ", "Aluminum Alloy 7075"),
+        ("銅", "Oxygen-free Copper"),
+        ("木", "Mahogany"),
+        ("油", "Chemo-synthesized Oil"),
+        ("繊維", "Silk"),
+    ],
+    6: [
+        ("鉄", "Special Steel"),
+        ("アルミ", "Aluminum Alloy 9048"),
+        ("銅", "Beryllium Copper"),
+        ("木", "Hinoki Cypress"),
+        ("油", "Biofuel"),
+        ("繊維", "Carbon Fiber"),
+    ],
+}
+
+
+def parse_star_only(query: str) -> int | None:
+    norm = normalize_text(query).strip()
+    m = STAR_ONLY_PATTERN.match(norm)
+    return int(m.group(1)) if m else None
+
+
+def extract_star_tier_materials(conn: sqlite3.Connection, star: int) -> str | None:
+    items = STAR_MATERIAL_TABLE.get(star)
+    if not items:
+        return None
+    lines = [f"**★{star} R&D素材一覧**", ""]
+    for ja_cat, en_title in items:
+        row = conn.execute("SELECT url FROM pages WHERE lower(title) = lower(?)", (en_title,)).fetchone()
+        url = row["url"] if row else f"https://letitdie.wiki.gg/wiki/{en_title.replace(' ', '_')}"
+        lines.append(f"- **{ja_cat}**: {en_title} — <{url}>")
+    return "\n".join(lines)
 
 
 def parse_tier_and_plus(query: str) -> tuple[int | None, int | None]:

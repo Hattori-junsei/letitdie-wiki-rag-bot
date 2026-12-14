@@ -112,9 +112,11 @@ def load_aliases(aliases_path: Path | None = None) -> dict[str, str]:
 
 
 def normalize_text(text: str) -> str:
-    """Normalize fullwidth chars (＋２ -> +2, ２４ｆ -> 24f) and star symbols (☆ -> ★)."""
+    """Normalize fullwidth chars (＋２ -> +2, ２４ｆ -> 24f) and star symbols (☆/星 -> ★)."""
     normalized = unicodedata.normalize("NFKC", text)
-    return normalized.replace("☆", "★")
+    normalized = normalized.replace("☆", "★")
+    normalized = re.sub(r"星\s*([1-8])", r"★\1", normalized)
+    return normalized
 
 
 def expand_query(query: str, aliases: dict[str, str] | None = None) -> tuple[str, list[str]]:

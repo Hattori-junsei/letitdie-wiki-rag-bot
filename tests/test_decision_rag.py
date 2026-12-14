@@ -107,6 +107,19 @@ def test_llm_fallback_when_ollama_offline(tmp_path: Path) -> None:
 
 
 def test_star_material_normalization(tmp_path: Path) -> None:
-    expanded, matched = expand_query("☆1油")
+    expanded, _ = expand_query("☆1油")
     assert "★1油" in expanded or "Waste Oil" in expanded
+    expanded2, _ = expand_query("星1油")
+    assert "★1油" in expanded2 or "Waste Oil" in expanded2
+
+
+def test_star_tier_list_lookup(tmp_path: Path) -> None:
+    db_path = tmp_path / "wiki.db"
+    _seed_db(db_path)
+    engine = DecisionRagEngine(_make_settings(db_path))
+    res = asyncio.run(engine.query("星1素材", mode="auto"))
+    assert res.route == "EXACT_TABLE"
+    assert "Waste Oil" in res.answer
+    assert "Iron Scraps" in res.answer
+
 

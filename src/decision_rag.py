@@ -14,7 +14,9 @@ from src.glossary import expand_query, extract_search_tokens, load_aliases
 from src.table_parser import (
     extract_equipment_upgrade,
     extract_gyakufunsha_floor,
+    extract_star_tier_materials,
     parse_floor_number,
+    parse_star_only,
     parse_tier_and_plus,
 )
 
@@ -284,6 +286,18 @@ class DecisionRagEngine:
 
             # Route 0: Deterministic Table Extractors (0GB VRAM, 100% exact)
             if mode != "ai":
+                star_only = parse_star_only(raw_query)
+                if star_only is not None:
+                    star_ans = extract_star_tier_materials(conn, star_only)
+                    if star_ans:
+                        return RagResponse(
+                            route="EXACT_TABLE",
+                            answer=star_ans,
+                            hits=[],
+                            elapsed_ms=(time.perf_counter() - t0) * 1000,
+                            used_llm=False,
+                        )
+
                 floor_num = parse_floor_number(raw_query)
                 if floor_num is not None and ("Gyaku-Funsha" in matched_terms or "逆噴射" in raw_query):
                     gyaku_ans = extract_gyakufunsha_floor(conn, floor_num)
