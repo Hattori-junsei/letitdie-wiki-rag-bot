@@ -152,3 +152,76 @@ def extract_search_tokens(text: str) -> list[str]:
             seen.add(low)
             unique.append(tok)
     return unique
+
+
+WEEKDAY_MAP: dict[str, str] = {
+    "MON": "月",
+    "TUE": "火",
+    "WED": "水",
+    "THU": "木",
+    "FRI": "金",
+    "SAT": "土",
+    "SUN": "日",
+    "ALL": "毎日",
+}
+
+UI_TERM_MAP: dict[str, str] = {
+    "1-Star Materials ★": "★1素材",
+    "2-Star Materials ★★": "★2素材",
+    "3-Star Materials ★★★": "★3素材",
+    "4-Star Materials ★★★★": "★4素材",
+    "5-Star Materials ★★★★★": "★5素材",
+    "Fibers": "繊維素材",
+    "Scratch Metal ★": "スクラッチメタル ★1",
+    "Bullet Metal ★★": "バレットメタル ★2",
+    "Hovering Metal ★★★": "ホバリングメタル ★3",
+    "Bone Metal ★★★★": "ボーンメタル ★4",
+    "Reversal Metal ★★★★★": "リバーサルメタル ★5",
+    "Blue Faction Metals ★": "青勢力メタル",
+    "Green Faction Metals ★★": "緑勢力メタル",
+    "Black Faction Metals ★★★": "黒勢力メタル",
+    "Red Faction Metals ★★★★": "赤勢力メタル",
+    "Kill Coins": "キルコイン (KC)",
+    "SPLithium": "SPL (スピリチウム)",
+    "Dexterity": "必要DEX",
+    "Strength": "必要STR",
+    "Vitality": "必要VIT",
+    "Stamina": "必要STM",
+    "ATK": "攻撃力 (ATK)",
+    "DEF": "防御力 (DEF)",
+    "DRB": "耐久値 (DRB)",
+}
+
+
+def build_reverse_aliases(aliases: dict[str, str]) -> dict[str, str]:
+    """Build English -> readable Japanese label map, preferring descriptive names over short codes."""
+    rev: dict[str, str] = {}
+    for ja, en in aliases.items():
+        # Skip ultra-short codes like 'D赤', 'U10', '★1鉄' if a more descriptive Japanese name exists
+        is_short_code = bool(re.match(r"^[★☆DWCM][0-9青緑黒赤紫オ白プ]", ja)) or ja.isascii()
+        existing = rev.get(en)
+        if existing is None or (not is_short_code and len(ja) > len(existing)):
+            rev[en] = ja
+        elif existing is not None and re.match(r"^[★☆DWCM]", existing) and not is_short_code:
+            rev[en] = ja
+    return rev
+
+
+def translate_known_terms(text: str, aliases: dict[str, str] | None = None) -> str:
+    """Translate known English game terms, materials, and weekdays into Japanese deterministically."""
+    out = text
+    for en, ja in sorted(UI_TERM_MAP.items(), key=lambda x: len(x[0]), reverse=True):
+        out = out.replace(en, ja)
+
+    rev = build_reverse_aliases(aliases or BUILTIN_ALIASES)
+    replacements = {en: f"{ja} ({en})" for en, ja in rev.items() if ja != en}
+    if replacements:
+        # Single-pass replacement (longest-first) so nested terms like 'Iron' inside 'Mass of Iron Bolts' aren't double-replaced
+        pattern = re.compile(
+            r"\b(" + "|".join(re.escape(k) for k in sorted(replacements, key=len, reverse=True)) + r")\b"
+        )
+        out = pattern.sub(lambda m: replacements[m.group(1)], out)
+
+    for en_day, ja_day in WEEKDAY_MAP.items():
+        out = re.sub(rf"\b{en_day}\b", ja_day, out)
+    return out

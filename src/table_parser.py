@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from src.glossary import normalize_text
+from src.glossary import normalize_text, translate_known_terms
 
 TIER_PATTERNS = (
     re.compile(r"第\s*([1-4])\s*段階"),
@@ -112,7 +112,11 @@ def _split_md_row(line: str) -> list[str]:
     return [c.strip() for c in stripped[1:-1].split("|")]
 
 
-def extract_gyakufunsha_floor(conn: sqlite3.Connection, floor_num: int) -> str | None:
+def extract_gyakufunsha_floor(
+    conn: sqlite3.Connection,
+    floor_num: int,
+    aliases: dict[str, str] | None = None,
+) -> str | None:
     row = conn.execute("SELECT url, markdown FROM pages WHERE title = 'Gyaku-Funsha'").fetchone()
     if not row:
         return None
@@ -188,11 +192,11 @@ def extract_gyakufunsha_floor(conn: sqlite3.Connection, floor_num: int) -> str |
 
     out = [f"**逆噴射 (Gyaku-Funsha) — {floor_tag} 販売情報**", f"<{url}>", ""]
     if schedule_lines:
-        out.extend(schedule_lines)
+        out.extend(translate_known_terms(line, aliases) for line in schedule_lines)
         out.append("")
     if stock_items:
         out.append("**販売素材・アイテム**")
-        out.extend(stock_items[:15])
+        out.extend(translate_known_terms(item, aliases) for item in stock_items[:15])
     else:
         out.append("該当フロアの販売アイテム行が見つかりませんでした。")
     return "\n".join(out)
@@ -203,6 +207,7 @@ def extract_equipment_upgrade(
     page_title: str,
     tier: int | None,
     plus: int | None,
+    aliases: dict[str, str] | None = None,
 ) -> str | None:
     row = conn.execute("SELECT url, markdown FROM pages WHERE title = ?", (page_title,)).fetchone()
     if not row:
@@ -241,7 +246,7 @@ def extract_equipment_upgrade(
         val = data_row[col_idx].strip()
         if not val:
             continue
-        col_name = header_row[col_idx].strip() or f"素材{col_idx}"
+        col_name = translate_known_terms(header_row[col_idx].strip() or f"素材{col_idx}", aliases)
         pairs.append(f"- **{col_name}**: {val}")
 
     tier_label = f"第{tier}段階" if tier is not None else "開発データ"

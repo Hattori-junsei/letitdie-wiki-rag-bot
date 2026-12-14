@@ -10,7 +10,7 @@ from typing import Literal
 import httpx
 
 from src.config import Settings
-from src.glossary import expand_query, extract_search_tokens, load_aliases
+from src.glossary import expand_query, extract_search_tokens, load_aliases, translate_known_terms
 from src.table_parser import (
     extract_equipment_upgrade,
     extract_gyakufunsha_floor,
@@ -300,7 +300,7 @@ class DecisionRagEngine:
 
                 floor_num = parse_floor_number(raw_query)
                 if floor_num is not None and ("Gyaku-Funsha" in matched_terms or "逆噴射" in raw_query):
-                    gyaku_ans = extract_gyakufunsha_floor(conn, floor_num)
+                    gyaku_ans = extract_gyakufunsha_floor(conn, floor_num, self.aliases)
                     if gyaku_ans:
                         return RagResponse(
                             route="EXACT_TABLE",
@@ -312,7 +312,7 @@ class DecisionRagEngine:
 
                 tier, plus = parse_tier_and_plus(raw_query)
                 if exact_page and (tier is not None or plus is not None):
-                    equip_ans = extract_equipment_upgrade(conn, exact_page["title"], tier, plus)
+                    equip_ans = extract_equipment_upgrade(conn, exact_page["title"], tier, plus, self.aliases)
                     if equip_ans:
                         return RagResponse(
                             route="EXACT_TABLE",
@@ -390,10 +390,28 @@ class DecisionRagEngine:
             # Route 1: Zero-VRAM Direct Lookup (single entity)
             if exact_page and len(matched_terms) <= 1 and mode in ("auto", "fast"):
                 page_hits = hits or self._search_fts(conn, exact_page["title"], limit=3)
-                answer = self._format_direct_page(exact_page, page_hits)
+                raw_answer = self._format_direct_page(exact_page, page_hits)
+                if mode == "auto":
+                    translated = await self._ollama_generate(
+                        prompt=(
+                            "Translate the following LET IT DIE wiki excerpt into natural, concise Japanese.\n"
+                            "Keep all floor numbers (e.g. 34F, 41F+), item names, prices (KC), and tables accurate.\n"
+                            "Do NOT add any facts that are not in the text.\n\n"
+                            f"{raw_answer[:2200]}"
+                        ),
+                        max_tokens=700,
+                    )
+                    if translated:
+                        return RagResponse(
+                            route="DIRECT_JA",
+                            answer=translated,
+                            hits=page_hits,
+                            elapsed_ms=(time.perf_counter() - t0) * 1000,
+                            used_llm=True,
+                        )
                 return RagResponse(
                     route="DIRECT_LOOKUP",
-                    answer=answer,
+                    answer=translate_known_terms(raw_answer, self.aliases),
                     hits=page_hits,
                     elapsed_ms=(time.perf_counter() - t0) * 1000,
                     used_llm=False,
@@ -401,9 +419,27 @@ class DecisionRagEngine:
 
             # Route 2: Zero-VRAM Fast FTS (default for auto & fast modes)
             if mode in ("auto", "fast"):
+                raw_fts = self._format_fts_only(hits)
+                if mode == "auto" and hits:
+                    translated = await self._ollama_generate(
+                        prompt=(
+                            "Translate and summarize the following LET IT DIE wiki search results into natural, concise Japanese.\n"
+                            "Keep URLs, floor numbers, and item names accurate. Do NOT invent any information.\n\n"
+                            f"{raw_fts[:2200]}"
+                        ),
+                        max_tokens=700,
+                    )
+                    if translated:
+                        return RagResponse(
+                            route="FTS_JA",
+                            answer=translated,
+                            hits=hits,
+                            elapsed_ms=(time.perf_counter() - t0) * 1000,
+                            used_llm=True,
+                        )
                 return RagResponse(
                     route="FTS_FAST",
-                    answer=self._format_fts_only(hits),
+                    answer=translate_known_terms(raw_fts, self.aliases),
                     hits=hits,
                     elapsed_ms=(time.perf_counter() - t0) * 1000,
                     used_llm=False,
